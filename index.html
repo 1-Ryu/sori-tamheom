@@ -311,7 +311,17 @@ header.top{background:var(--head-bg);backdrop-filter:blur(10px);-webkit-backdrop
 .note{border:0;border-radius:16px}
 
 /* 학생 첫 화면 */
-.homevoice{justify-content:center;margin:-6px 0 18px}
+.homevoice{display:grid;grid-template-columns:1.45fr 1fr;gap:12px 18px;align-items:center;margin:4px 0 20px}
+.hvbtns{display:flex;flex-wrap:wrap;gap:12px}
+.hvtip{display:flex;align-items:center;justify-content:center;gap:11px;margin:0;font-family:var(--font-display);font-size:22px;line-height:1.3;color:#0A4F57;word-break:keep-all}
+.hvtip svg{width:46px;height:46px;flex:none}
+@media (max-width:820px){.homevoice{grid-template-columns:1fr}.hvbtns{justify-content:center}}
+.hv{display:inline-flex;align-items:center;gap:11px;min-height:58px;padding:6px 22px 6px 7px;border:3px solid #fff;border-radius:999px;background:#ffffffd9;box-shadow:0 5px 14px #0b4a5a1f;font-family:var(--font-display);font-size:20px;color:var(--ink,#17233c);cursor:pointer}
+.hv svg{width:46px;height:46px;flex:none;display:block}.hv:active{transform:translateY(2px);box-shadow:0 2px 6px #0b4a5a1f}
+.hv[aria-pressed=true]{background:#FFF1DC;border-color:#FFC98A}
+.hv .eq{transform-box:fill-box;transform-origin:bottom;animation:eq .7s ease-in-out infinite alternate}.hv .eq:nth-of-type(2n){animation-delay:-.35s}.hv .eq:nth-of-type(3n){animation-delay:-.55s}
+@keyframes eq{from{transform:scaleY(.4)}to{transform:scaleY(1)}}
+@media (prefers-reduced-motion:reduce){.hv .eq{animation:none}}
 .howto summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px}
 .howto summary::-webkit-details-marker{display:none}
 .howto summary::after{content:"펼치기 ▾";margin-left:auto;font-size:14px;color:var(--muted)}
@@ -647,7 +657,7 @@ function loadKey(k){ try{ const v = localStorage.getItem(k); return v ? JSON.par
 function save(){ try{ localStorage.setItem(KEY, JSON.stringify(DB)); }catch(e){ storageOK=false; renderBanners(); } }
 /* sv 2(2026-11 협의회 권고): 통과 7개, 두 번째 복습, 시범 단계, 이름대기는 점검 기록, 반복 읽기 4번, 계획 변경 알림 */
 const DEFAULT_SETTINGS = { rate: 0.85, voice: '', showLabels: false, passN: 7, passTimes: 2, lowN: 4, lowTimes: 2, stuckTries: 5, reviewDays: 10, review2Days: 30, dictMode: 'hand', allowPad: false,
-  demo: true, ranPractice: false, rrReads: 4, rrSessions: 3, noGain: 3, sv: 2 };
+  sfx: true, demo: true, ranPractice: false, rrReads: 4, rrSessions: 3, noGain: 3, sv: 2 };
 let DB = loadKey(KEY);
 /* 이름(기호) 맞추기: 앞뒤·가운데 띄어쓰기, 자모 분리(NFD) 차이로 다른 학생이 되지 않게 */
 const normCode = s => String(s||'').normalize('NFC').replace(/\s+/g,'');
@@ -1276,9 +1286,10 @@ function playMp3(text, token){
     }catch(e){ fin(false); }
   });
 }
-function stopSpeak(){ speakToken++; try{ MP3.el && MP3.el.pause(); }catch(e){} try{ hasTTS && speechSynthesis.cancel(); }catch(e){} }
+function stopSpeak(){ speakToken++; fanfareStop(); try{ MP3.el && MP3.el.pause(); }catch(e){} try{ hasTTS && speechSynthesis.cancel(); }catch(e){} }
 async function sayOne(text, token){
   if(token!==speakToken) return;
+  musicStop();  // 말소리와 음악이 겹치지 않게
   if(await playMp3(text, token) || token!==speakToken) return;
   return sayTTS(text, token);
 }
@@ -1307,13 +1318,70 @@ async function saySeq(parts, token, onStep){
   }
   return token===speakToken;
 }
-function chime(ok){
-  try{ const C = window.AudioContext||window.webkitAudioContext; if(!C) return; const ctx = chime.ctx || (chime.ctx = new C());
-    const notes = ok ? [660,880] : [300,240];
-    notes.forEach((f,i)=>{ const o=ctx.createOscillator(), g=ctx.createGain(); o.type='sine'; o.frequency.value=f; o.connect(g); g.connect(ctx.destination);
-      const t=ctx.currentTime+i*0.13; g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(0.18,t+0.02); g.gain.exponentialRampToValueAtTime(0.0001,t+0.22); o.start(t); o.stop(t+0.25); });
-  }catch(e){}
-}
+/* 효과음과 첫 화면 음악(2026-12-27): 파일 없이 브라우저가 직접 만드는 소리.
+   말소리를 듣는 데 방해되지 않게 문제 화면에는 새로 넣지 않는다. 설정 sfx를 끄면 알림음·효과음이 모두 꺼진다. */
+function audioCtx(){ const C=window.AudioContext||window.webkitAudioContext; if(!C) return null; const c=audioCtx.c || (audioCtx.c=new C()); if(c.state==='suspended') c.resume().catch(()=>{}); return c; }
+function tone(ctx, out, f, t, len, vol, type){ const o=ctx.createOscillator(), g=ctx.createGain(); o.type=type||'sine'; o.frequency.value=f; o.connect(g); g.connect(out);
+  g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(vol,t+0.02); g.gain.exponentialRampToValueAtTime(0.0001,t+len); o.start(t); o.stop(t+len+0.03); }
+function chime(ok){ if(!S().sfx) return; try{ const c=audioCtx(); if(c) (ok?[660,880]:[300,240]).forEach((f,i)=>tone(c,c.destination,f,c.currentTime+i*0.13,0.22,0.18)); }catch(e){} }
+const TAP_ON = ['goPractice','startCheck','practiceTask','again','toPick','moreToday','byeToday'];
+function tapSound(){ if(!S().sfx) return; try{ const c=audioCtx(); if(c) tone(c,c.destination,520,c.currentTime,0.09,0.1); }catch(e){} }
+let fanGain=null;
+function fanfareStop(){ if(fanGain){ try{ fanGain.disconnect(); }catch(e){} fanGain=null; } }
+function fanfare(big){ // 돌려주는 값: 말소리를 시작하기 전에 기다릴 시간(ms)
+  if(!S().sfx) return 0;
+  try{ const c=audioCtx(); if(!c) return 0; fanfareStop(); fanGain=c.createGain(); fanGain.connect(c.destination);
+    (big?[523,659,784,1047,784,1047]:[784,988,1175]).forEach((f,i)=>tone(c,fanGain,f,c.currentTime+0.05+i*0.15,0.4,0.13,'triangle'));
+    return big?1400:800; }catch(e){ return 0; } }
+const MUSIC = { on:false, g:null, tm:null, n:0, at:0 };
+/* 악보: '|'로 마디를 나누고 한 칸이 8분음표. '-'는 이어 소리 내기, '.'는 쉼 */
+function noteHz(n){ const m=/^([A-G])([#b]?)(\d)$/.exec(n); return 440*Math.pow(2,({C:-9,D:-7,E:-5,F:-4,G:-2,A:0,B:2}[m[1]]+(m[2]==='#'?1:m[2]==='b'?-1:0))/12+(+m[3]-4)); }
+const SND = {}; // 한 번 만든 소리는 다시 씀
+function sndBuf(c,key,sec,fill){ const k=key+c.sampleRate; if(!SND[k]){ const b=c.createBuffer(1,Math.ceil(sec*c.sampleRate),c.sampleRate); fill(b.getChannelData(0),c.sampleRate); SND[k]=b; } return SND[k]; }
+function playBuf(c,out,buf,t,vol,len,lp,rate){ const b=c.createBufferSource(), g=c.createGain(), f=c.createBiquadFilter(); b.buffer=buf; b.playbackRate.value=rate||1; f.type='lowpass'; f.frequency.value=lp; g.gain.setValueAtTime(vol,t); g.gain.setValueAtTime(vol,t+len*0.6); g.gain.linearRampToValueAtTime(0,t+len); b.connect(f); f.connect(g); g.connect(out); b.start(t); b.stop(t+len+0.02); }
+const stringN = (sr,hz) => Math.round(sr/hz+0.5);
+const stringRate = (c,hz) => hz*(stringN(c.sampleRate,hz)-0.5)/c.sampleRate; // 음높이를 정확히 맞춤
+function stringBuf(c,hz){ return sndBuf(c,'st'+hz.toFixed(1),1.4,(d,sr)=>{ // 줄이 떨리는 소리(카플러스-스트롱)
+  const N=stringN(sr,hz), q=new Float32Array(N); let y=0; for(let i=0;i<N;i++){ y+=0.35*((Math.random()*2-1)-y); q[i]=y; } let mean=0; q.forEach(v=>mean+=v/N); let pk=0; q.forEach((v,i)=>{ q[i]=v-mean; pk=Math.max(pk,Math.abs(q[i])); });
+  for(let i=0;i<d.length;i++){ const k=i%N, a=q[k]; d[i]=a/pk*Math.min(1,i/(sr*0.004)); q[k]=0.4975*(a+q[(k+1)%N]); } }); }
+function hit(c,out,kind,t){ // 가벼운 북과 셰이커
+  if(kind==='kick'){ const o=c.createOscillator(), g=c.createGain(); o.frequency.setValueAtTime(110,t); o.frequency.exponentialRampToValueAtTime(65,t+0.08); g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(0.07,t+0.008); g.gain.exponentialRampToValueAtTime(0.0001,t+0.16); o.connect(g); g.connect(out); o.start(t); o.stop(t+0.2); return; }
+  const soft=kind==='shake'; const buf=sndBuf(c,'nz'+kind,0.12,(d,sr)=>{ let l=0; for(let i=0;i<d.length;i++){ const x=Math.random()*2-1; l+=0.3*(x-l); const u=i/sr; d[i]=(x-l)*Math.min(1,u/0.012)*Math.exp(-u/(soft?0.02:0.035)); } });
+  playBuf(c,out,buf,t,soft?0.012:0.035,0.12,soft?6500:3500); }
+function voice(c,out,kind,hz,t,len){
+  if(kind==='guitar') return playBuf(c,out,stringBuf(c,hz),t,0.16,Math.min(1.3,Math.max(0.5,len+0.25)),1700,stringRate(c,hz));
+  if(kind==='pluck') return playBuf(c,out,stringBuf(c,hz),t,0.05,0.45,2000,stringRate(c,hz));
+  if(kind==='bass') return playBuf(c,out,stringBuf(c,hz),t,0.16,0.55,600,stringRate(c,hz));
+  // 포근한 피리: 부드럽게 시작하고 높은 배음은 조금만
+  const g=c.createGain(), f=c.createBiquadFilter(), V=0.095, at=0.055; f.type='lowpass'; f.frequency.value=1800; f.connect(g); g.connect(out);
+  g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(V,t+at); g.gain.linearRampToValueAtTime(V*0.8,t+Math.max(at+0.01,len-0.05)); g.gain.linearRampToValueAtTime(0,t+len+0.07);
+  const v=c.createOscillator(), vg=c.createGain(); v.frequency.value=4.8; vg.gain.setValueAtTime(0,t); vg.gain.linearRampToValueAtTime(5,t+Math.max(0.25,len)); v.connect(vg); v.start(t); v.stop(t+len+0.1);
+  [[1,1],[2,0.16],[3,0.05]].forEach(([k,a])=>{ const o=c.createOscillator(), og=c.createGain(); o.frequency.value=hz*k; og.gain.value=a; vg.connect(o.detune); o.connect(og); og.connect(f); o.start(t); o.stop(t+len+0.1); }); }
+function songBus(c,out){ // 방 안에서 울리는 느낌을 조금 더함
+  const i=c.createGain(), r=c.createConvolver(), w=c.createGain(); w.gain.value=0.22; r.buffer=sndBuf(c,'room',0.9,(d,sr)=>{ let l=0; for(let k=0;k<d.length;k++){ l+=0.25*((Math.random()*2-1)-l); d[k]=l*Math.exp(-k/sr/0.22); } }); i.connect(out); i.connect(r); r.connect(w); w.connect(out); return i; }
+const CHORD = {C:'C3 G2 C4 E4 G4',F:'F2 C3 C4 F4 A4',G:'G2 D3 B3 D4 G4',Am:'A2 E3 C4 E4 A4'};
+function songStep(c,out,s,n,t){ // n번째 칸을 t초에 연주하고 다음 칸까지의 시간을 돌려줌
+  const p=s.p || (s.p={m:s.mel.split('|').flatMap(b=>b.trim().split(/\s+/)), ch:s.chords.split(' ')}), k=n%p.m.length, b=k%8, d=30/s.bpm, ch=CHORD[p.ch[k>>3]].split(' ').map(noteHz);
+  if(/^[A-G]/.test(p.m[k])){ let l=1; while(p.m[k+l]==='-') l++; voice(c,out,s.lead,noteHz(p.m[k])/2,t,l*d*0.95); }
+  if(b===0||b===4) voice(c,out,'bass',ch[b/4],t);
+  if([2,3,6,7].includes(b)) ch.slice(2).forEach((f,i)=>voice(c,out,'pluck',f,t+i*(b%2?0.01:0.018)));
+  if(b===0||b===4) hit(c,out,'kick',t); if(b===2||b===6) hit(c,out,'brush',t); hit(c,out,'shake',t);
+  return d; }
+const SONG = {bpm:120, lead:'guitar',
+ chords:'C C F G C Am G C F C F G F C G C',
+ mel:'E5 - G5 - C6 - G5 - | E5 - G5 E5 D5 - C5 - | F5 - A5 - C6 - A5 - | G5 - - - . . G5 G5 | E5 - G5 - C6 - G5 - | A5 - G5 E5 C5 - E5 - | D5 - E5 F5 D5 - B4 - | C5 - - - . . . . | A5 A5 . A5 C6 - A5 - | G5 G5 . E5 G5 - - - | F5 F5 . F5 A5 - F5 - | D5 - E5 F5 G5 - - - | A5 A5 . A5 C6 - A5 - | G5 - C6 - E6 - C6 - | D6 - B5 - G5 - B5 - | C6 - - - . . G5 G5'}; // ‘출발! 탐험대’
+function musicTick(c){ while(MUSIC.at < c.currentTime+0.6) MUSIC.at += songStep(c,MUSIC.bus,SONG,MUSIC.n++,MUSIC.at); }
+function musicStart(){ try{ const c=audioCtx(); if(!c) return; musicStop(); MUSIC.g=c.createGain(); MUSIC.g.connect(c.destination); MUSIC.bus=songBus(c,MUSIC.g); MUSIC.on=true; MUSIC.n=0; MUSIC.at=c.currentTime+0.1; musicTick(c); MUSIC.tm=setInterval(()=>musicTick(c),200); musicBtn(); }catch(e){} }
+function musicStop(){ if(!MUSIC.on) return; MUSIC.on=false; clearInterval(MUSIC.tm); const g=MUSIC.g; try{ const n=audioCtx.c.currentTime; g.gain.setValueAtTime(1,n); g.gain.linearRampToValueAtTime(0,n+0.15); setTimeout(()=>g.disconnect(),200); }catch(e){} MUSIC.g=null; musicBtn(); }
+/* 첫 화면 아래 단추 그림(직접 그린 SVG): 청록 스피커, 주황 음표. 음악이 나오면 음표 대신 움직이는 막대 */
+const icoBase = (id,a,b,inner) => `<svg viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><circle cx="24" cy="24" r="23" fill="url(#${id})"/><ellipse cx="18" cy="11" rx="11" ry="5" fill="#fff" opacity=".28"/>${inner}</svg>`;
+const icoSpeaker = () => icoBase('hvS','#45BECB','#0E7C88','<path d="M11 20.5a2 2 0 0 1 2-2h4.6l6.6-5.6c1.2-1 2.8-.2 2.8 1.300v19.600c0 1.500-1.600 2.300-2.800 1.300l-6.600-5.600H13a2 2 0 0 1-2-2z" fill="#fff"/><path d="M31 19.200a7 7 0 0 1 0 9.600M34.800 15.200a12.600 12.600 0 0 1 0 17.600" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/>');
+const icoHeadset = () => icoBase('hvH','#8FCF6B','#3F9A52','<path d="M12.500 27v-3a11.500 11.500 0 0 1 23 0v3" fill="none" stroke="#fff" stroke-width="3.200" stroke-linecap="round"/><rect x="9.500" y="25" width="7.500" height="11.500" rx="3.400" fill="#fff"/><rect x="31" y="25" width="7.500" height="11.500" rx="3.400" fill="#fff"/>');
+const icoMusic = on => icoBase('hvM','#FFB054','#EE6A35', on ? [[12,14],[19,22],[26,17],[33,12]].map(([x,h])=>`<rect class="eq" x="${x}" y="${35-h}" width="4.500" height="${h}" rx="2.200" fill="#fff"/>`).join('')
+  : '<path d="M19 32V15.500l15-3.500v16.500" fill="none" stroke="#fff" stroke-width="3.400" stroke-linecap="round" stroke-linejoin="round"/><path d="M19 19.500l15-3.500" stroke="#fff" stroke-width="3.400"/><ellipse cx="15.300" cy="32.500" rx="5" ry="4" fill="#fff" transform="rotate(-18 15.300 32.500)"/><ellipse cx="30.300" cy="29" rx="5" ry="4" fill="#fff" transform="rotate(-18 30.300 29)"/>');
+const musicLabel = () => `${icoMusic(MUSIC.on)}<span>음악 ${MUSIC.on?'끄기':'켜기'}</span>`;
+function musicBtn(){ const b=document.getElementById('musicBtn'); if(b){ b.innerHTML=musicLabel(); b.setAttribute('aria-pressed',MUSIC.on); } }
+document.addEventListener('visibilitychange', ()=>{ if(document.hidden) musicStop(); });
 
 /* ───────────── 문항 만들기 ───────────── */
 function mkOpts(list){ return shuffle(list.map((o,i)=>({label:o[0], pic:pic(o[0]), tag:o[1]||null, correct:i===0}))); }
@@ -1840,7 +1908,7 @@ function renderHome(){
     <p id="formErr" class="small" style="color:var(--bad);margin:0;font-size:14px" hidden>내 이름을 써 주세요.</p>
    </form>
   </div>
-  <div class="row homevoice"><button class="btn soft sm" data-a="testVoice">🔊 소리 확인</button><span class="small muted">헤드셋을 쓰면 더 잘 들려요</span></div>`;
+  <div class="homevoice"><div class="hvbtns"><button class="hv" data-a="testVoice">${icoSpeaker()}<span>소리 확인</span></button><button class="hv" id="musicBtn" data-a="music" aria-pressed="${MUSIC.on}">${musicLabel()}</button></div><p class="hvtip">${icoHeadset()}<span>헤드셋을 쓰면 더 잘 들려요</span></p></div>`;
 }
 let unknownOK=null;
 function readProfile(){
@@ -2165,7 +2233,7 @@ function finishCheck(){
 function finishPractice(){
   const task=curTask(); const T=TASKS[task];
   const prev = DB.practice.filter(p=>p.code===ST.prof.code && p.task===task);
-  let html, sayRes, linkHTML='', confetti=false; const setBefore=todayLeft(ST.prof.code); const pc0 = passedCount(ST.prof.code), all0 = stagedOf(ST.prof.code).every(t=>isPassed(ST.prof.code,t));
+  let html, sayRes, gotSticker=false, linkHTML='', confetti=false; const setBefore=todayLeft(ST.prof.code); const pc0 = passedCount(ST.prof.code), all0 = stagedOf(ST.prof.code).every(t=>isPassed(ST.prof.code,t));
   if(T.kind==='grid'){
     const rec=ST.gridRec; DB.practice.push(rec); save();
     const best = prev.length ? prev.map(pval).reduce((a,b)=>better(task,a,b)?a:b) : null;
@@ -2208,7 +2276,7 @@ function finishPractice(){
   // 깜짝 스티커: 미리 약속하지 않은 보상(가끔). 맞힌 개수와 관계없이, 연습(선생님 점검 기록 제외)에서만
   if(!CHECK_RECORDS.includes(task) && Math.random()<0.3){ const s=DB.students[ST.prof.code]; const e=STICKERS[Math.floor(Math.random()*STICKERS.length)];
     const isNew = !(s.stickers||[]).some(x=>x.e===e);
-    (s.stickers ||= []).push({e, date:today()}); save(); html += `<div class="sticker" aria-live="polite"><span aria-hidden="true">${e}</span> ${isNew?'새 스티커! 도감에 들어갔어요':'깜짝 스티커를 받았어요!'}</div>`; }
+    (s.stickers ||= []).push({e, date:today()}); save(); gotSticker=true; html += `<div class="sticker" aria-live="polite"><span aria-hidden="true">${e}</span> ${isNew?'새 스티커! 도감에 들어갔어요':'깜짝 스티커를 받았어요!'}</div>`; }
   const prof=ST.prof; ST={prof, order:[task], ti:0};
   if(confetti) html = `<div class="confetti" aria-hidden="true">${Array.from({length:36},(_,i)=>`<i style="left:${(i*37+11)%100}%;background:${['#FFC53D','#FF7A59','#3FB7C2','#7CC56B','#B28DFF'][i%5]};animation-delay:${((i*7)%10)/20}s"></i>`).join('')}</div>` + html;
   // 다음에 할 연습을 바로 고르게 하고, 오늘 것을 다 마치면 마침 인사(2026-12-27)
@@ -2219,7 +2287,8 @@ function finishPractice(){
      <div class="row" style="justify-content:center"><button class="btn ghost" data-a="again">한 번 더</button><button class="btn ghost" data-a="toPick">연습 목록 보기</button></div>`
     : justDone ? allDoneBox() : '<div class="row" style="justify-content:center"><button class="btn ghost" data-a="again">한 번 더</button><button class="btn big" data-a="toPick">연습 목록 보기 ▶</button></div>';
   $app.innerHTML = `<div class="card intro res">${html}${tail}${linkHTML}</div>`; scrollTo(0,0);
-  stopSpeak(); saySeq([sayRes, ...(nx?[300,sayNext(nx)]:justDone?[300,SAY_ALLDONE]:[])], speakToken);
+  stopSpeak(); const fw = justDone ? fanfare(true) : gotSticker ? fanfare(false) : 0;
+  saySeq([...(fw?[fw]:[]), sayRes, ...(nx?[300,sayNext(nx)]:justDone?[300,SAY_ALLDONE]:[])], speakToken);
 }
 function allDoneBox(){ return `<div class="nextbox done"><svg viewBox="0 0 120 140" width="84" height="98" aria-hidden="true"><use href="#tori"/></svg>
    <b>오늘 할 연습을 모두 마쳤어요!</b><span>정말 잘했어요. 고생했어요!</span>
@@ -2653,6 +2722,7 @@ function settingsPanel(){
    </div>
    <p class="small muted" style="margin:0">기본값: 8문제 중 7개 이상을 다른 날 2번 맞히면 통과, 4개 이하가 2번 이어지거나 5번 넘게 해도 통과하지 못하면 “선생님과 함께”. 통과 10일 뒤와 그 30일 뒤 두 번 복습하고, 복습에서 ${Math.max(1,st.passN-1)}개 미만이면 다시 연습해요. 높은 숙달 기준이 유지에 유리하다는 연구(Fuller & Fienup, 2018; Richling 외, 2019)와 간격을 둔 복습 연구(Cepeda 외, 2006)를 참고했어요.</p>
    <h3 style="font-size:17px;margin-top:4px">연습 방식 <span class="small muted">(2026년 11월 협의회 권고)</span></h3>
+   <label class="chk"><input type="checkbox" id="setSfx" ${st.sfx?'checked':''}><span>효과음 쓰기 <span class="small muted">(맞고 틀림 알림음, 단추 소리, 축하 소리. 소리에 예민한 학생이 있으면 꺼 주세요. 말소리는 그대로 나와요)</span></span></label>
    <label class="chk"><input type="checkbox" id="setDemo" ${st.demo?'checked':''}><span>시범 단계 쓰기 <span class="small muted">(카드를 처음 할 때와 ‘선생님과 함께’일 때 보여 주기 → 함께 → 혼자)</span></span></label>
    <label class="chk"><input type="checkbox" id="setRan" ${st.ranPractice?'checked':''}><span>그림 이름 빨리 말하기를 연습 카드로도 쓰기 <span class="small muted">(기본은 끔: 훈련 효과 근거가 약해 2~3주마다 재는 성장 기록으로만 씀)</span></span></label>
    <div class="kv">
@@ -2741,6 +2811,7 @@ function loadExample(){
 
 /* ───────────── 렌더·이벤트 ───────────── */
 function render(){
+  if(view!=='home') musicStop();
   document.body.dataset.view = view;
   if(view==='home') renderHome();
   else if(view==='run') renderRun();
@@ -2756,6 +2827,7 @@ document.addEventListener('click', e=>{
   const b = e.target.closest('[data-a]'); if(!b) return;
   const a = b.dataset.a;
   if(b.tagName==='BUTTON' && b.closest('form')) e.preventDefault();
+  if(TAP_ON.includes(a)) tapSound();
   switch(a){
     case 'tab': ST={}; setView(b.dataset.v); break;
     case 'stickerBook': showStickerBook(ST.prof.code); break;
@@ -2773,6 +2845,7 @@ document.addEventListener('click', e=>{
     case 'byeToday': { stopSpeak(); recClear(); ST={}; setView('home'); toast(SAY_BYE); sayOne(SAY_BYE, speakToken); break; }
     case 'practiceTask': stopSpeak(); startPractice(ST.prof, b.dataset.t); break;
     case 'again': stopSpeak(); startPractice(ST.prof, curTask()); break;
+    case 'music': MUSIC.on ? musicStop() : musicStart(); break;
     case 'testVoice': { stopSpeak(); const t=speakToken; sayOne('안녕하세요. 소리가 잘 들리나요?', t); break; }
     case 'introSay': { stopSpeak(); const t=speakToken; sayOne(TASKS[curTask()].how, t); break; }
     case 'beginTask': stopSpeak(); beginTask(); break;
@@ -2850,7 +2923,7 @@ document.addEventListener('click', e=>{
         DB.practice.forEach(p=>ensureStudent(p.code,p.grade)); DB.kolra.forEach(k=>ensureStudent(k.code,k.grade));
         save(); render(); toast(`KOLRA ${nk}건 · 점검 ${nc}건 · 연습 ${np}건을 합쳤어요`); }
       catch(err){ toast('백업 코드를 읽지 못했어요. 처음부터 끝까지 빠짐없이 붙여 넣었는지 확인하세요.'); } break; }
-    case 'saveSettings': { const st=S(); st.voice=document.getElementById('setVoice').value; st.rate=parseFloat(document.getElementById('setRate').value)||0.85; st.showLabels=document.getElementById('setLabels').checked; st.allowPad=document.getElementById('setPad').checked; st.demo=document.getElementById('setDemo').checked; st.ranPractice=document.getElementById('setRan').checked; st.checkLevel=document.getElementById('setCheckLevel').value; st.checkForm=document.getElementById('setCheckForm').value; ['passN','passTimes','lowN','lowTimes','stuckTries','reviewDays','review2Days','rrReads','rrSessions','noGain'].forEach(k=>{ const v=parseInt(document.getElementById('m_'+k).value,10); if(isFinite(v)&&v>0&&v<=60) st[k]=v; }); save(); render(); toast('설정을 저장했어요'); break; }
+    case 'saveSettings': { const st=S(); st.voice=document.getElementById('setVoice').value; st.rate=parseFloat(document.getElementById('setRate').value)||0.85; st.showLabels=document.getElementById('setLabels').checked; st.allowPad=document.getElementById('setPad').checked; st.demo=document.getElementById('setDemo').checked; st.sfx=document.getElementById('setSfx').checked; st.ranPractice=document.getElementById('setRan').checked; st.checkLevel=document.getElementById('setCheckLevel').value; st.checkForm=document.getElementById('setCheckForm').value; ['passN','passTimes','lowN','lowTimes','stuckTries','reviewDays','review2Days','rrReads','rrSessions','noGain'].forEach(k=>{ const v=parseInt(document.getElementById('m_'+k).value,10); if(isFinite(v)&&v>0&&v<=60) st[k]=v; }); save(); render(); toast('설정을 저장했어요'); break; }
   }
 });
 document.addEventListener('change', e=>{ if(e.target && e.target.id==='pdfFile') loadPdfFile(e.target.files); });
