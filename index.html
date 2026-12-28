@@ -2494,6 +2494,7 @@ function renderTeacher(){
     <button class="btn sm" data-a="newKolra">＋ 학생 추가 · KOLRA 입력</button></div>`;
   const empty = `<div class="card stack" style="text-align:center;align-items:center"><div class="target" aria-hidden="true">📋</div><h2 style="font-size:22px">학생을 추가해 주세요</h2>
      <p class="muted" style="margin:0;max-width:480px">학생 기호와 KOLRA 결과(핵심검사 표준점수, 해독 하위점수·상세검사 백분위)를 입력하면 유형과 연습 계획이 정해지고, 연습·점검 기록이 여기에 모입니다.</p>
+     <p class="small" style="margin:0"><b>처음 둘러보시나요?</b> KOLRA 결과지가 없어도 가상 학생으로 모든 기능을 볼 수 있어요.</p>
      <div class="row" style="justify-content:center"><button class="btn" data-a="newKolra">학생 추가 · KOLRA 입력</button><button class="btn soft" data-a="loadExample">예시 학생 보기</button></div></div>`;
   $app.innerHTML = `<div class="stack">
    <div class="row"><h2 style="font-size:26px;flex:1">선생님 화면</h2><span class="small muted">학생 ${list.length}명 · KOLRA ${DB.kolra.length}건 · 연습 ${DB.practice.length}회 · 점검 ${DB.checks.length}회</span></div>
@@ -2509,6 +2510,7 @@ function renderTeacher(){
     <p class="small muted" style="margin:0">기록은 이 기기·이 브라우저에만 저장돼요. KOLRA 맞춤 연습은 선생님이 검사 결과를 입력한 기기에서만 나와요. 다른 기기로 옮길 때는 선생님 화면의 백업 코드를 쓰세요. 학생에게는 헤드셋을 권해요.</p>
     <div class="row"><button class="btn soft sm" data-a="testVoice">🔊 소리 확인</button><span class="small muted">${hasTTS?(koVoices.length?'예비 음성(한국어) '+koVoices.length+'개 사용 가능':'예비 음성 확인 중'):'예비 음성 미지원 브라우저'} · 연습 소리는 녹음된 서연 목소리</span></div>
    </div></details>
+   ${list.length?`<div class="card row exbar" style="gap:12px;padding:14px 20px"><span class="small" style="flex:1;min-width:220px"><b>처음 둘러보시나요?</b> KOLRA 결과지가 없어도 가상 학생으로 모든 기능을 볼 수 있어요.</span><button class="btn soft" data-a="loadExample">예시 학생 보기</button></div>`:''}
    ${list.length?`<div class="tlayout"><aside class="stack">${stu}</aside><section class="stack">${sel?studentDetail(sel):''}</section></div>`:empty}
    ${exportPanel()}
    ${settingsPanel()}
@@ -2789,7 +2791,10 @@ async function copyOut(text, what){
 }
 /* 예시 학생(시연용 가상 학생): 날짜는 오늘을 기준으로 거꾸로 셈. 새 기능(탐험 지도·복습·성장 기록·반복 읽기·스티커·계획 변경 알림)이 모두 보이도록 구성 */
 function loadExample(){
-  const code='예시-01'; const st=ensureStudent(code,2); st.example=true;
+  // 이미 불러온 예시 학생이 있으면 기록을 또 만들지 않고 그 학생을 연다(2026-12-28)
+  const had=studentList().find(x=>x.example); if(had){ teacherSel=had.code; render(); toast('예시 학생을 열었어요'); return; }
+  let no=1; while(DB.students['예시-0'+no] || latestKolra('예시-0'+no)) no++;
+  const code='예시-0'+no; const st=ensureStudent(code,2); st.example=true;
   const ago = n => { const d=new Date(); d.setDate(d.getDate()-n); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
   // KOLRA: 약 5개월 전 → 이틀 전. 두 번째 검사에서도 음운인식·해독이 낮아 음운인식 중심으로 계속 지도
   DB.kolra.push({id:uid(),code,grade:2,date:ago(150),ss:{dec:68,comp:80,flu:65,lis:96,ri1:70,ri2:68},ds:{mean:'5',non:'5',con:'5',incon:'10'},dt:{pa:'5',ran:'25+',pm:'25',dict:'10'},lang:{revt:'25+'}});
